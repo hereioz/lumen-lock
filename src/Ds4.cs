@@ -35,6 +35,9 @@ static class Ds4
 	[DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr s);
 	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string n, uint a, uint s, IntPtr sa, uint c, uint f, IntPtr t);
 	[DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteFile(SafeFileHandle h, byte[] b, int n, out int w, IntPtr o);
+	[DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(SafeFileHandle h, IntPtr b, int n, IntPtr read, IntPtr ovl);
+	[DllImport("kernel32.dll", SetLastError = true)] static extern bool GetOverlappedResult(SafeFileHandle h, IntPtr ovl, out int n, bool wait);
+	[DllImport("kernel32.dll", SetLastError = true)] static extern bool CancelIoEx(SafeFileHandle h, IntPtr ovl);
 
 	const ushort SonyVid = 0x054C;
 	static readonly ushort[] Pids = { 0x05C4, 0x09CC, 0x0BA0 };   // DS4 v1, DS4 v2, wireless adapter
@@ -43,10 +46,17 @@ static class Ds4
 	// Short description of the last write attempt, for diagnostics.
 	public static string LastInfo = "";
 
+	// Battery of the connected controller: 0-100, or -1 when unknown. Read every few seconds.
+	public static volatile int Battery = -1;
+	public static volatile bool Charging;
+	static long nextBatteryRead;
+	const int BatteryEveryMs = 5000;
+
 	// write=false only detects. Returns the best connection found and whether a write succeeded.
 	public static (Conn conn, bool wrote) Apply(bool write, byte r, byte g, byte b)
 	{
 		Conn best = Conn.None;
+		string bestPath = null;
 		bool wrote = false;
 		HidD_GetHidGuid(out Guid hid);
 		IntPtr set = SetupDiGetClassDevsW(ref hid, IntPtr.Zero, IntPtr.Zero, 0x12);
@@ -68,7 +78,7 @@ static class Ds4
 
 				Conn conn = caps.OutLen == 32 ? Conn.Usb : caps.OutLen >= BtLen ? Conn.Bluetooth : Conn.None;
 				if (conn == Conn.None) continue;
-				if (best != Conn.Usb) best = conn;
+				if (best != Conn.Usb) { best = conn; bestPath = path; }
 				if (!write) continue;
 
 				bool ok = conn == Conn.Usb ? WriteUsb(h, r, g, b) : WriteBt(h, caps.OutLen, r, g, b);
@@ -76,7 +86,74 @@ static class Ds4
 			}
 		}
 		finally { SetupDiDestroyDeviceInfoList(set); }
+
+		if (best == Conn.None) { Battery = -1; Charging = false; nextBatteryRead = 0; }
+		else if (Environment.TickCount64 >= nextBatteryRead)
+		{
+			// Retry sooner while the level is still unknown (Bluetooth sends full reports only after our first write).
+			bool ok = ReadBattery(bestPath);
+			nextBatteryRead = Environment.TickCount64 + (ok ? BatteryEveryMs : 1000);
+		}
 		return (best, wrote);
+	}
+
+	// Reads input reports until one carries the status byte. Uses overlapped I/O so a silent
+	// device can't hang the loop.
+	static bool ReadBattery(string path)
+	{
+		using var h = CreateFileW(path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+		if (h.IsInvalid) return false;
+		const int len = 1024;
+		IntPtr buf = Marshal.AllocHGlobal(len), ovl = Marshal.AllocHGlobal(32);
+		using var ev = new System.Threading.ManualResetEvent(false);
+		try
+		{
+			long deadline = Environment.TickCount64 + 300;
+			for (int tries = 0; tries < 8; tries++)
+			{
+				int left = (int)(deadline - Environment.TickCount64);
+				if (left <= 0) break;
+				for (int k = 0; k < 32; k += 8) Marshal.WriteInt64(ovl, k, 0);
+				ev.Reset();
+				Marshal.WriteIntPtr(ovl, 24, ev.SafeWaitHandle.DangerousGetHandle());
+				int n;
+				if (!ReadFile(h, buf, len, IntPtr.Zero, ovl))
+				{
+					if (Marshal.GetLastWin32Error() != 997) return false;   // not ERROR_IO_PENDING
+					if (!ev.WaitOne(left))
+					{
+						CancelIoEx(h, ovl);
+						GetOverlappedResult(h, ovl, out _, true);           // wait for the cancel before freeing
+						return false;
+					}
+				}
+				if (!GetOverlappedResult(h, ovl, out n, true)) return false;
+
+				var rep = new byte[n];
+				Marshal.Copy(buf, rep, 0, n);
+				int at = rep.Length >= 64 && rep[0] == 0x01 ? 30 : rep.Length >= 78 && rep[0] == 0x11 ? 32 : -1;
+				if (at < 0) continue;   // reduced Bluetooth report without status
+				ParseStatus(rep[at]);
+				return Battery >= 0;
+			}
+			return false;
+		}
+		finally { Marshal.FreeHGlobal(buf); Marshal.FreeHGlobal(ovl); }
+	}
+
+	// Low nibble = level, bit 4 = cable plugged in (same decoding as the Linux driver).
+	static void ParseStatus(byte st)
+	{
+		int level = st & 0x0F;
+		bool cable = (st & 0x10) != 0;
+		if (cable)
+		{
+			if (level < 10) { Battery = level * 10 + 5; Charging = true; }
+			else if (level == 10) { Battery = 100; Charging = true; }
+			else if (level == 11) { Battery = 100; Charging = false; }
+			else { Battery = -1; Charging = false; }
+		}
+		else { Battery = level < 10 ? level * 10 + 5 : 100; Charging = false; }
 	}
 
 	static string DevicePath(IntPtr set, ref SP_DEVICE_INTERFACE_DATA d)

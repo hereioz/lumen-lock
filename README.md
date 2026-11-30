@@ -16,6 +16,7 @@ Windows may show **"Windows protected your PC"** because the app isn't code-sign
 - **Colour picker** with shade, hue, quick colours and a hex box. A darker colour gives a dimmer light.
 - **Rainbow** fades the light bar smoothly through every colour, a full cycle about every 8 seconds.
 - **Brightness** slider (0–100%) dims a single colour or the rainbow.
+- **Battery percentage** of the controller, with a charging indicator, in the app and the tray tooltip.
 - **Lock light** re-applies your colour every second, so nothing else can change it.
 - **Runs in the tray.** Closing the window keeps it running. Right-click the tray icon to exit.
 - **Start with Windows** (optional). It starts hidden in the tray.

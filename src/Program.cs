@@ -205,8 +205,11 @@ class MainForm : Form
 	{
 		if (wrote && !(rainbow && rgb != 0)) applied++;
 		if (rainbow && rgb != 0 && guard) hero.Light = Color.FromArgb((shownColour >> 16) & 255, (shownColour >> 8) & 255, shownColour & 255);
-		bool changed = hero.Conn != conn || hero.GuardOn != guard;
+		int batt = Ds4.Battery; bool charging = Ds4.Charging;
+		bool changed = hero.Conn != conn || hero.GuardOn != guard || hero.Battery != batt || hero.Charging != charging;
 		hero.Conn = conn;
+		hero.Battery = batt;
+		hero.Charging = charging;
 		hero.GuardOn = guard;
 		hero.Rainbow = rainbow;
 		hero.Brightness = brightness;
@@ -215,6 +218,8 @@ class MainForm : Form
 		hero.Invalidate();
 		if (changed)
 			tray.Text = conn == Conn.None ? "Lumen Lock · no controller" : !guard ? "Lumen Lock · paused" : rgb == 0 ? "Lumen Lock · light off" : "Lumen Lock · #" + rgb.ToString("X6");
+		if (changed && conn != Conn.None && batt >= 0)
+			tray.Text += $" · battery {batt}%" + (charging ? " (charging)" : "");
 	}
 
 	void SetGuard(bool on)

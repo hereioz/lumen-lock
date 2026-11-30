@@ -293,6 +293,8 @@ class Hero : Smooth
 	public int Brightness = 100;  // 0-100, dims the preview like the real LED
 	public Conn Conn;
 	public string Detail = "";
+	public int Battery = -1;      // 0-100, -1 = unknown
+	public bool Charging;
 
 	public Hero()
 	{
@@ -313,6 +315,8 @@ class Hero : Smooth
 			g.FillPath(b, path);
 			g.DrawPath(pen, path);
 		}
+
+		if (Conn != Conn.None && Battery >= 0) DrawBattery(g, s);
 
 		Color shown = GuardOn ? Light : Color.FromArgb(0, 0, 64);
 		bool lit = Conn != Conn.None && !Hsv.IsOff(shown);
@@ -367,6 +371,43 @@ class Hero : Smooth
 			TextRenderer.DrawText(g, Detail, df, new Rectangle(0, (int)(128 * s), Width, (int)(18 * s)),
 				Color.FromArgb(100, 106, 116), TextFormatFlags.HorizontalCenter);
 		}
+	}
+
+	// Top-right badge: "85%" and a small battery that fills to the level, with a bolt while charging.
+	void DrawBattery(Graphics g, float s)
+	{
+		Color c = Charging ? Theme.Green : Battery <= 20 ? Color.FromArgb(240, 82, 82) : Battery <= 40 ? Theme.Amber : Theme.Text;
+		string txt = Battery + "%";
+		using var f = new Font(Theme.FontName, 9f, FontStyle.Bold);
+		var tsz = TextRenderer.MeasureText(g, txt, f, Size.Empty, TextFormatFlags.NoPadding);
+
+		float bw = 22 * s, bh = 11 * s, right = Width - 14 * s, top = 12 * s;
+		var body = new RectangleF(right - bw - 2 * s, top, bw, bh);
+		using (var pen = new Pen(Theme.Sub, 1.2f * s))
+		using (var p = Theme.Round(body, 2.5f * s))
+			g.DrawPath(pen, p);
+		using (var b = new SolidBrush(Theme.Sub))
+			g.FillRectangle(b, body.Right + 0.5f * s, top + bh * 0.3f, 1.8f * s, bh * 0.4f);
+		var inner = RectangleF.Inflate(body, -2.2f * s, -2.2f * s);
+		float w = Math.Max(1.5f * s, inner.Width * Battery / 100f);
+		using (var b = new SolidBrush(c))
+		using (var p = Theme.Round(new RectangleF(inner.X, inner.Y, w, inner.Height), 1.2f * s))
+			g.FillPath(b, p);
+		if (Charging)
+		{
+			float cx = body.X + body.Width / 2, cy = body.Y + body.Height / 2;
+			var bolt = new[]
+			{
+				new PointF(cx + 1.2f * s, cy - 5 * s), new PointF(cx - 3 * s, cy + 0.8f * s), new PointF(cx - 0.2f * s, cy + 0.8f * s),
+				new PointF(cx - 1.2f * s, cy + 5 * s), new PointF(cx + 3 * s, cy - 0.8f * s), new PointF(cx + 0.2f * s, cy - 0.8f * s),
+			};
+			using var bp = new Pen(Theme.Card, 1.6f * s);
+			g.DrawPolygon(bp, bolt);
+			using var wb = new SolidBrush(Color.White);
+			g.FillPolygon(wb, bolt);
+		}
+		TextRenderer.DrawText(g, txt, f, new Point((int)(body.X - 6 * s - tsz.Width), (int)(top + bh / 2 - tsz.Height / 2f)), c,
+			TextFormatFlags.NoPadding);
 	}
 }
 
