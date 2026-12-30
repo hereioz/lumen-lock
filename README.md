@@ -6,7 +6,7 @@ Lumen Lock is a small Windows app for DualShock 4 controllers, connected by USB 
 
 ## Download
 
-Get `LumenLock-x.y.z-win-x64.zip` from the [latest release](../../releases/latest), unzip it and run `LumenLock.exe`. There's nothing to install, and .NET comes built in.
+Get `LumenLock-x.y.z-win-x64.zip` from the [latest release](../../releases/latest), unzip it and run `LumenLock.exe`. It's a single small file with nothing to install.
 
 Windows may show **"Windows protected your PC"** because the app isn't code-signed. Click **More info**, then **Run anyway**.
 
@@ -47,12 +47,13 @@ Lumen Lock finds the controller through the Windows HID API and sends it a DualS
 
 ## Build from source
 
-You need the [.NET 9 SDK](https://dotnet.microsoft.com/download/dotnet/9.0).
+You need [Rust](https://rustup.rs) with the MSVC toolchain on Windows.
 
 ```powershell
-cd src
-dotnet publish -c Release -o ..\release -p:SelfContained=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none
+cargo build --release
 ```
+
+The app is written to `target\release\LumenLock.exe`. `cargo test` runs the unit tests.
 
 ## License
 
